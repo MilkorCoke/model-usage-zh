@@ -1,0 +1,11 @@
+# Runtime & local state
+runtime_server.json
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Release archives
+*.zip
+*.tar.gz

@@ -1,0 +1,18 @@
+{
+  "enabled": true,
+  "modules": {
+    "modelPanel": true,
+    "effortLabels": true,
+    "usagePanel": true,
+    "triggerLabel": true,
+    "envSwitcher": true,
+    "sidebarMenu": true,
+    "popupsAndDialogs": true
+  },
+  "update": {
+    "sourceDir": "",
+    "remoteDictionaryUrl": "https://raw.githubusercontent.com/MilkorCoke/model-usage-zh/main/data/dictionary.zh-CN.json"
+  },
+  "customExact": {},
+  "pollIntervalMs": 3000
+}
