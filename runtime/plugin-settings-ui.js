@@ -146,6 +146,19 @@
 #${PANEL_ID} .muzh-msg { font-size: 12px; color: var(--muted-foreground, #939bb0); }
 #${PANEL_ID} .muzh-msg[data-tone="ok"] { color: #10b981; }
 #${PANEL_ID} .muzh-msg[data-tone="err"] { color: #ef4444; }
+#${PANEL_ID} .muzh-select {
+  height: 30px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--border, rgba(255,255,255,0.14));
+  background: color-mix(in srgb, var(--background, #0f1117) 75%, var(--card, #181a22));
+  color: var(--foreground, #eef1f7); font-size: 12px; font-weight: 600; outline: none; cursor: pointer;
+}
+#${PANEL_ID} .muzh-alert {
+  padding: 9px 12px; border-radius: 9px; margin-bottom: 10px; font-size: 12px; line-height: 1.5;
+  border: 1px solid rgba(16,185,129,0.28); background: rgba(16,185,129,0.1); color: #34d399;
+}
+#${PANEL_ID} .muzh-alert[data-tone="warn"] {
+  border-color: rgba(245,158,11,0.35); background: rgba(245,158,11,0.12); color: #fbbf24;
+}
 #${PANEL_ID} .muzh-section-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   font-size: 12.5px; font-weight: 600; color: var(--muted-foreground, #939bb0);
@@ -180,6 +193,7 @@
     const pendingReqs = root.__agMuzhPendingReqs;
     let reqSeq = 1;
     let statusMsg = { text: '修改配置后点击右侧「保存配置」生效', tone: '' };
+    let conflictInfo = null;
     let diagData = null;
     let dictData = { customExact: {}, untranslated: [] };
     let backupsData = [];
@@ -191,7 +205,9 @@
       const u = s.update && typeof s.update === 'object' ? s.update : {};
       return {
         enabled: s.enabled !== false,
+        conflictPolicy: ['smart', 'full', 'yieldAll'].includes(s.conflictPolicy) ? s.conflictPolicy : 'smart',
         modules: {
+          fullUi: m.fullUi !== false,
           modelPanel: m.modelPanel !== false,
           effortLabels: m.effortLabels !== false,
           usagePanel: m.usagePanel !== false,
@@ -211,10 +227,12 @@
     function isDirty() {
       return JSON.stringify({
         enabled: draftConfig.enabled,
+        conflictPolicy: draftConfig.conflictPolicy,
         modules: draftConfig.modules,
         update: draftConfig.update,
       }) !== JSON.stringify({
         enabled: savedConfig.enabled,
+        conflictPolicy: savedConfig.conflictPolicy,
         modules: savedConfig.modules,
         update: savedConfig.update,
       });
@@ -344,6 +362,15 @@
       bindSwitch('enabled', true);
       bindSwitch('effortLabels', false);
 
+      const cpSel = panel.querySelector('[data-cfg="conflictPolicy"]');
+      if (cpSel) {
+        cpSel.addEventListener('change', () => {
+          draftConfig.conflictPolicy = cpSel.value || 'smart';
+          refreshDirtyBadge();
+          setFooterMsg('冲突策略已更改，点击「保存配置」即可保存并生效', '');
+        });
+      }
+
       // Update inputs -> update draftConfig
       const srcIn = panel.querySelector('[data-cfg="sourceDir"]');
       if (srcIn) {
@@ -366,7 +393,9 @@
         try {
           const st = await callBridge('saveConfig', {
             enabled: draftConfig.enabled,
+            conflictPolicy: draftConfig.conflictPolicy,
             modules: {
+              fullUi: true,
               modelPanel: true,
               usagePanel: true,
               triggerLabel: true,
@@ -379,7 +408,9 @@
           });
           savedConfig = cloneConfig(st.config);
           draftConfig = cloneConfig(st.config);
+          if (st.conflict) conflictInfo = st.conflict;
           syncInputsFromDraft(panel);
+          renderConflictBanner(panel);
           refreshDirtyBadge();
           setFooterMsg(savedConfig.enabled ? '✓ 配置已保存并实时生效' : '✓ 配置已保存，界面已无损还原英文', 'ok');
         } catch (err) {
@@ -532,10 +563,25 @@
       };
       setChk('enabled', draftConfig.enabled);
       setChk('effortLabels', draftConfig.modules.effortLabels);
+      const cpSel = panel.querySelector('[data-cfg="conflictPolicy"]');
+      if (cpSel) cpSel.value = draftConfig.conflictPolicy || 'smart';
       const srcIn = panel.querySelector('[data-cfg="sourceDir"]');
       if (srcIn && document.activeElement !== srcIn) srcIn.value = draftConfig.update.sourceDir || '';
       const urlIn = panel.querySelector('[data-cfg="remoteDictionaryUrl"]');
       if (urlIn && document.activeElement !== urlIn) urlIn.value = draftConfig.update.remoteDictionaryUrl || '';
+    }
+
+    function renderConflictBanner(panel) {
+      const box = panel.querySelector('[data-role="conflict-banner"]');
+      if (!box) return;
+      const c = conflictInfo;
+      if (!c) {
+        box.setAttribute('data-tone', 'ok');
+        box.textContent = '✓ 未检测到其他汉化插件，当前全界面零闪烁汉化运行中';
+        return;
+      }
+      box.setAttribute('data-tone', c.hasConflict ? 'warn' : 'ok');
+      box.textContent = (c.hasConflict ? '⚠ ' : '✓ ') + (c.summary || '运行正常');
     }
 
     function renderUpdateText(panel) {
@@ -562,10 +608,10 @@
         uBox.innerHTML = list.length
           ? list.map((it) => `
             <div class="muzh-list-item">
-              <div><div class="muzh-mono">${esc(it.text)}</div><div class="muzh-sub">区域: ${esc(it.scope)} · ${it.count} 次</div></div>
+              <div><div class="muzh-mono">${esc(it.text)}</div><div class="muzh-sub">页面: ${esc(it.route || '/')} · 控件: ${esc(it.role || 'text')} · ${it.count} 次</div></div>
               <button type="button" class="muzh-btn" data-size="sm" data-variant="primary" data-fill="${esc(it.text)}">填入翻译</button>
             </div>`).join('')
-          : '<div class="muzh-sub">暂无未汉化新词条（打开一次模型菜单/用量弹窗会自动捕获新词条）</div>';
+          : '<div class="muzh-sub">暂无未汉化的系统英文词条 🎉（浏览各页面或弹窗时会自动检测系统 UI 漏网英文）</div>';
         uBox.querySelectorAll('[data-fill]').forEach((b) => {
           b.addEventListener('click', () => {
             const kIn = panel.querySelector('[data-role="custom-key"]');
@@ -691,10 +737,11 @@
 
         <div class="muzh-body">
           <div class="muzh-pane ${activeTab === 'config' ? 'is-active' : ''}" data-pane="config">
+            <div class="muzh-alert" data-role="conflict-banner" data-tone="ok">✓ 正在检测第三方汉化插件状态...</div>
             <div class="muzh-row">
               <div>
-                <div class="muzh-row-title">启用界面汉化（总开关）</div>
-                <div class="muzh-row-desc">统一汉化模型选择菜单、用量配额弹窗、侧边栏右键菜单、左下角「+」菜单、权限预设、确认框与 ⓘ 说明气泡；关闭并保存后立刻无损还原英文</div>
+                <div class="muzh-row-title">启用全界面汉化（总开关）</div>
+                <div class="muzh-row-desc">全程零闪烁汉化 Antigravity 顶栏、侧边栏、首页、设置、自定义页、模型/用量菜单与弹窗；关闭并保存后立刻无损还原英文</div>
               </div>
               <label class="muzh-switch"><input type="checkbox" data-cfg="enabled" /><span class="muzh-slider"></span></label>
             </div>
@@ -704,6 +751,17 @@
                 <div class="muzh-row-desc">开启时将 High / Medium / Low / Auto 显示为 高 / 中 / 低 / 自动；关闭则保留英文等级词条（其余界面仍保持中文）</div>
               </div>
               <label class="muzh-switch"><input type="checkbox" data-cfg="effortLabels" /><span class="muzh-slider"></span></label>
+            </div>
+            <div class="muzh-row">
+              <div>
+                <div class="muzh-row-title">第三方汉化冲突策略</div>
+                <div class="muzh-row-desc">检测到其他汉化插件（如 Obsidian Prism）启用时，智能让路可避免打架闪烁，并专注补全对方未汉化的模型/用量区域</div>
+              </div>
+              <select class="muzh-select" data-cfg="conflictPolicy">
+                <option value="smart">智能让路（推荐）</option>
+                <option value="full">强制全接管</option>
+                <option value="yieldAll">遇冲突暂停</option>
+              </select>
             </div>
           </div>
 
@@ -803,11 +861,13 @@
       void callBridge('getStatus')
         .then((st) => {
           if (destroyed || !panel.isConnected || !st?.config) return;
+          if (st.conflict) conflictInfo = st.conflict;
           if (!isDirty()) {
             savedConfig = cloneConfig(st.config);
             draftConfig = cloneConfig(st.config);
             syncInputsFromDraft(panel);
           }
+          renderConflictBanner(panel);
           refreshDirtyBadge();
         })
         .catch(() => {});

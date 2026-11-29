@@ -157,26 +157,80 @@ function sha256FileSafe(filePath) {
   }
 }
 
-function isPluginEnabledInHostConfig() {
-  const cfgPath = path.join(os.homedir(), '.gemini', 'config', 'config.json');
-  const raw = readJsonSafe(cfgPath, null);
-  if (!raw || typeof raw !== 'object') return true;
+function isHostPluginEnabled(pluginId, rawCfg) {
+  if (!rawCfg || typeof rawCfg !== 'object') return true;
+  if (rawCfg.plugins && typeof rawCfg.plugins === 'object' && !Array.isArray(rawCfg.plugins)) {
+    const entry = rawCfg.plugins[pluginId];
+    if (entry && typeof entry === 'object' && entry.enabled === false) return false;
+  }
   const disabledList =
-    raw.disabledPlugins ||
-    raw.disabled_plugins ||
-    raw.plugins?.disabled ||
-    raw.customizations?.disabledPlugins ||
+    rawCfg.disabledPlugins ||
+    rawCfg.disabled_plugins ||
+    rawCfg.plugins?.disabled ||
+    rawCfg.customizations?.disabledPlugins ||
     null;
   if (Array.isArray(disabledList)) {
     return !disabledList.some((item) => {
       const s = String(item || '').trim().toLowerCase();
-      return s === PLUGIN_ID || s.endsWith(`/${PLUGIN_ID}`) || s.endsWith(`\\${PLUGIN_ID}`);
+      return s === pluginId || s.endsWith(`/${pluginId}`) || s.endsWith(`\\${pluginId}`);
     });
   }
   if (disabledList && typeof disabledList === 'object') {
-    if (disabledList[PLUGIN_ID] === true) return false;
+    if (disabledList[pluginId] === true) return false;
   }
   return true;
+}
+
+function isPluginEnabledInHostConfig() {
+  const cfgPath = path.join(os.homedir(), '.gemini', 'config', 'config.json');
+  const raw = readJsonSafe(cfgPath, null);
+  return isHostPluginEnabled(PLUGIN_ID, raw);
+}
+
+const KNOWN_I18N_PLUGIN_IDS = new Set([
+  'obsidian-prism',
+  'antigravity-zh',
+  'antigravity-i18n',
+  'antigravity-chinese',
+  'agy-zh',
+  'agy-i18n',
+]);
+const I18N_PLUGIN_ID_RE = /(?:^|[-_])(?:i18n|zh[-_]?cn|chinese|l10n|zh)$/i;
+
+function detectConflictingHostPlugins() {
+  const results = [];
+  const pluginsDir = path.join(os.homedir(), '.gemini', 'config', 'plugins');
+  const cfgPath = path.join(os.homedir(), '.gemini', 'config', 'config.json');
+  const rawCfg = readJsonSafe(cfgPath, null);
+
+  let dirs = [];
+  try {
+    dirs = fs.readdirSync(pluginsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+  } catch {
+    return results;
+  }
+
+  for (const dirName of dirs) {
+    if (dirName === PLUGIN_ID) continue;
+    const manifestPath = path.join(pluginsDir, dirName, 'plugin.json');
+    const manifest = readJsonSafe(manifestPath, null);
+    const id = String(manifest?.name || dirName).trim();
+    if (id === PLUGIN_ID) continue;
+    const displayName = String(manifest?.displayName || manifest?.name || dirName).trim();
+    const isKnown = KNOWN_I18N_PLUGIN_IDS.has(id.toLowerCase()) || KNOWN_I18N_PLUGIN_IDS.has(dirName.toLowerCase());
+    // Only match explicit i18n plugin IDs/names — NEVER scan description text (avoids false positives on CoT/UI plugins that merely mention "汉化" compatibility)
+    const hasIdHint = I18N_PLUGIN_ID_RE.test(id) || I18N_PLUGIN_ID_RE.test(dirName);
+    if (!isKnown && !hasIdHint) continue;
+    const enabled = isHostPluginEnabled(dirName, rawCfg) && isHostPluginEnabled(id, rawCfg);
+    results.push({
+      id: dirName,
+      displayName,
+      version: String(manifest?.version || ''),
+      enabled,
+      reason: isKnown ? '内置界面汉化功能' : '检测到汉化/i18n 插件 ID 特征',
+    });
+  }
+  return results;
 }
 
 function readRequestBody(req, maxBytes = 1024 * 1024) {
@@ -401,9 +455,14 @@ class ModelUsageZhServer {
         if (key && val) customExact[key] = val;
       }
     }
+    const cp = ['smart', 'full', 'yieldAll'].includes(src.conflictPolicy)
+      ? src.conflictPolicy
+      : (['smart', 'full', 'yieldAll'].includes(def.conflictPolicy) ? def.conflictPolicy : 'smart');
     return {
       enabled: typeof src.enabled === 'boolean' ? src.enabled : def.enabled,
+      conflictPolicy: cp,
       modules: {
+        fullUi: typeof m.fullUi === 'boolean' ? m.fullUi : (def.modules.fullUi !== false),
         modelPanel: typeof m.modelPanel === 'boolean' ? m.modelPanel : def.modules.modelPanel,
         effortLabels: typeof m.effortLabels === 'boolean' ? m.effortLabels : def.modules.effortLabels,
         usagePanel: typeof m.usagePanel === 'boolean' ? m.usagePanel : def.modules.usagePanel,
@@ -451,17 +510,19 @@ class ModelUsageZhServer {
       : '';
     const dictionary = this.loadDictionary();
     const pluginMeta = this.readPluginMeta();
+    const hostConflicts = detectConflictingHostPlugins();
     const bundleHash = sha256Text(
-      `${runtimeSrc}\n::${settingsUiSrc}\n::${JSON.stringify(dictionary)}\n::${JSON.stringify(this.config)}\n::${pluginMeta.version || ''}`
+      `${runtimeSrc}\n::${settingsUiSrc}\n::${JSON.stringify(dictionary)}\n::${JSON.stringify(this.config)}\n::${JSON.stringify(hostConflicts)}\n::${pluginMeta.version || ''}`
     ).slice(0, 16);
     const payload = {
       config: this.config,
       dictionary,
+      hostConflicts,
       bundleHash,
       pluginMeta: {
         id: PLUGIN_ID,
         name: pluginMeta.displayName || pluginMeta.name || PLUGIN_ID,
-        version: pluginMeta.version || '1.1.0',
+        version: pluginMeta.version || '2.0.0',
       },
     };
     const expr = `(() => {
@@ -476,12 +537,31 @@ class ModelUsageZhServer {
       }
       return inst ? inst.getStatus() : null;
     })()`;
-    return { bundleHash, payload, expr, dictionary };
+    return { bundleHash, payload, expr, dictionary, hostConflicts };
+  }
+
+  async ensurePreloadScript(entry, expr, bundleHash) {
+    if (!entry || !entry.session || entry.session.closed) return;
+    if (entry.preloadHash === bundleHash && entry.preloadScriptId) return;
+    try {
+      if (entry.preloadScriptId) {
+        await entry.session.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: entry.preloadScriptId }, 2000).catch(() => {});
+        entry.preloadScriptId = '';
+      }
+      const res = await entry.session.send('Page.addScriptToEvaluateOnNewDocument', { source: expr }, 2500);
+      if (res && res.identifier) {
+        entry.preloadScriptId = res.identifier;
+        entry.preloadHash = bundleHash;
+      }
+    } catch {}
   }
 
   async injectIntoSession(entry, force = false) {
     if (!entry || !entry.session || entry.session.closed) return null;
     const { bundleHash, payload, expr } = this.buildRuntimeBundle();
+
+    // Always keep document-start preload script up to date for zero-flicker reload/navigation
+    void this.ensurePreloadScript(entry, expr, bundleHash);
 
     if (!force) {
       try {
@@ -494,14 +574,14 @@ class ModelUsageZhServer {
           entry.lastError = '';
           return curStatus;
         }
-        if (curStatus && curStatus.version && typeof curStatus.enabled === 'boolean') {
+        if (curStatus && curStatus.version === payload.pluginMeta.version && typeof curStatus.enabled === 'boolean') {
           const hasUi = await entry.session.evalJson(`Boolean(window.__agModelUsageZhUi)`).catch(() => false);
           if (hasUi) {
             const updated = await entry.session.evalJson(
-              `window.__agModelUsageZh.setConfig(${JSON.stringify(payload.config)}, ${JSON.stringify(payload.dictionary)}, ${JSON.stringify(bundleHash)})`
+              `window.__agModelUsageZh.setConfig(${JSON.stringify(payload.config)}, ${JSON.stringify(payload.dictionary)}, ${JSON.stringify(bundleHash)}, ${JSON.stringify(payload.hostConflicts)})`
             );
             await entry.session.evalJson(
-              `window.__agModelUsageZhUi?.syncConfig?.(${JSON.stringify(payload.config)}, ${JSON.stringify(payload.pluginMeta)})`
+              `window.__agModelUsageZhUi?.syncConfig?.(${JSON.stringify(payload.config)}, ${JSON.stringify(payload.pluginMeta)}, ${JSON.stringify(updated?.conflict || null)})`
             ).catch(() => {});
             if (updated && updated.bundleHash === bundleHash) {
               entry.lastStatus = updated;
@@ -827,6 +907,8 @@ class ModelUsageZhServer {
               merged.set(key, {
                 text: item.text,
                 scope: item.scope,
+                route: item.route || '/',
+                role: item.role || 'text',
                 count: (prev ? prev.count : 0) + (item.count || 1),
                 lastSeen: item.lastSeen || Date.now(),
               });
@@ -915,9 +997,22 @@ class ModelUsageZhServer {
         : `词典异常: ${dictVer}`,
     });
 
+    const hostConflicts = detectConflictingHostPlugins();
+    const enabledConflicts = hostConflicts.filter((p) => p.enabled);
+    checks.push({
+      id: 'i18n-conflict',
+      title: '第三方汉化插件冲突与智能让路',
+      status: enabledConflicts.length > 0 && this.config.conflictPolicy === 'full' ? 'warn' : 'ok',
+      detail: enabledConflicts.length > 0
+        ? `检测到已启用的其他汉化插件：${enabledConflicts.map((p) => p.displayName || p.id).join('、')}（当前策略：${this.config.conflictPolicy === 'smart' ? '智能让路协同' : this.config.conflictPolicy === 'yieldAll' ? '遇冲突暂停' : '强制全接管'}）`
+        : (hostConflicts.length > 0
+          ? `已安装但未启用的其他汉化插件：${hostConflicts.map((p) => p.displayName || p.id).join('、')}；当前全界面零闪烁汉化独占运行`
+          : '未检测到其他汉化插件，当前全界面零闪烁汉化独占运行'),
+    });
+
     checks.push({
       id: 'prism-compat',
-      title: 'Obsidian Prism 共存兼容性',
+      title: 'Obsidian Prism 共存与反向还原防护',
       status: prismCompatible ? 'ok' : 'warn',
       detail: prismNote,
     });
@@ -1184,6 +1279,8 @@ class ModelUsageZhServer {
     let totalTranslatedAttrs = 0;
     let totalUntranslated = 0;
     let prismCompatible = true;
+    let activeConflict = null;
+    const hostConflicts = detectConflictingHostPlugins();
 
     for (const entry of this.sessions.values()) {
       const st = entry.lastStatus || null;
@@ -1193,11 +1290,15 @@ class ModelUsageZhServer {
       }
       if (st?.untranslatedCount) totalUntranslated += st.untranslatedCount;
       if (st && st.prismCompatible === false) prismCompatible = false;
+      if (st?.conflict && (!activeConflict || st.conflict.hasConflict)) {
+        activeConflict = st.conflict;
+      }
       targets.push({
         id: entry.target.id,
         title: entry.target.title || 'Antigravity',
         injected: Boolean(st),
         hashMatch: Boolean(st && st.bundleHash === bundleHash),
+        effectiveMode: st?.effectiveMode || 'full',
         translatedNodes: st?.stats?.translatedNodes || 0,
         translatedAttrs: st?.stats?.translatedAttrs || 0,
         untranslatedCount: st?.untranslatedCount || 0,
@@ -1205,16 +1306,37 @@ class ModelUsageZhServer {
       });
     }
 
+    const enabledHostConflicts = hostConflicts.filter((p) => p.enabled);
+    const conflict = activeConflict || {
+      hasConflict: enabledHostConflicts.length > 0,
+      conflictPolicy: this.config.conflictPolicy || 'smart',
+      effectiveMode: !this.config.enabled
+        ? 'disabled'
+        : enabledHostConflicts.length > 0 && (this.config.conflictPolicy || 'smart') === 'yieldAll'
+          ? 'yielded'
+          : enabledHostConflicts.length > 0 && (this.config.conflictPolicy || 'smart') === 'smart'
+            ? 'scoped'
+            : 'full',
+      detectedPlugins: enabledHostConflicts,
+      runtimeSignals: [],
+      names: enabledHostConflicts.map((p) => p.displayName || p.id),
+      summary: enabledHostConflicts.length > 0
+        ? `检测到 ${enabledHostConflicts.map((p) => p.displayName || p.id).join('、')}，将按「${this.config.conflictPolicy || 'smart'}」策略协同处理`
+        : '未检测到其他汉化插件，当前全界面零闪烁汉化运行中',
+    };
+
     return {
       plugin: {
         id: PLUGIN_ID,
         name: meta.displayName || meta.name || PLUGIN_ID,
-        version: meta.version || '1.0.0',
+        version: meta.version || '2.0.0',
         rootDir: PLUGIN_ROOT,
       },
       dictionary: dictMeta,
       bundleHash,
       config: this.config,
+      conflict,
+      hostConflicts,
       cdp: {
         port: this.cdpInfo.port,
         portFile: this.cdpInfo.portFile,
@@ -1227,6 +1349,7 @@ class ModelUsageZhServer {
         translatedAttrs: totalTranslatedAttrs,
         untranslatedCount: totalUntranslated,
         prismCompatible,
+        effectiveMode: conflict.effectiveMode,
       },
       backupsCount: this.listBackups().length,
       logs: this.logs.slice(-25),

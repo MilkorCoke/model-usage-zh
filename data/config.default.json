@@ -1,6 +1,8 @@
 {
   "enabled": true,
+  "conflictPolicy": "smart",
   "modules": {
+    "fullUi": true,
     "modelPanel": true,
     "effortLabels": true,
     "usagePanel": true,

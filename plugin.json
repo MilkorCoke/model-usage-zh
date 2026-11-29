@@ -1,18 +1,28 @@
 {
   "name": "model-usage-zh",
-  "displayName": "模型与用量汉化 · Model & Usage ZH",
-  "version": "1.6.0",
+  "displayName": "Antigravity 全界面汉化 (Model & Usage ZH)",
+  "version": "3.0.0",
+  "description": "轻量、低占用、100% 无损可逆的 Antigravity 全界面中文汉化插件，内置 1,605 条全量词典，兼容其他汉化插件（自动冲突检测与智能让路），并支持一键诊断修复与热更新。",
   "author": {
-    "name": "MilkorCoke",
-    "url": "https://github.com/MilkorCoke"
+    "name": "MilkorCoke"
   },
+  "license": "MIT",
   "homepage": "https://github.com/MilkorCoke/model-usage-zh",
   "repository": "https://github.com/MilkorCoke/model-usage-zh",
-  "description": "专为 Antigravity 模型选择器、推理等级与用量配额弹窗打造的独立可逆中文汉化插件：支持随时无损开关、与 Obsidian Prism 零冲突共存、一键体检修复、未汉化词条实时捕获与词典/插件更新回滚。",
   "logo": "assets/logo.svg",
-  "suggestedPrompts": [
-    "打开模型与用量汉化控制面板，检查当前汉化状态",
-    "扫描模型菜单和用量弹窗里还有哪些未汉化的英文词条",
-    "一键诊断并修复模型与用量汉化插件"
+  "keywords": [
+    "antigravity",
+    "chinese",
+    "zh-cn",
+    "i18n",
+    "localization",
+    "model-selector",
+    "usage-quota"
+  ],
+  "skills": [
+    "skills"
+  ],
+  "sidecars": [
+    "sidecars/panel"
   ]
 }

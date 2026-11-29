@@ -1,57 +1,54 @@
-# 模型与用量汉化 · Model & Usage ZH
+# Antigravity 全界面汉化 (`model-usage-zh`)
 
-专为 Google Antigravity 打造的**零侵入（Zero-ASAR）、绘制前零闪烁、100% 无损可逆**独立中文汉化插件，与 **Obsidian Prism**（含推理等级滑块与元素周期表选择器）完全兼容、零冲突。
+专为 **Google Antigravity** 打造的轻量、低占用、100% 无损可逆的全界面中文汉化插件。  
+不修改 `app.asar`，不破坏原生结构；关闭总开关即可瞬间完整还原原生英文界面。
 
-## 覆盖范围
-
-- **模型选择菜单（Model）**：标题、Orchestrator（编排器）、Thinking effort（推理等级）、View Usage（查看用量）、状态徽章（New / Leaving Soon / Notice / Beta / Preview 等）及模型 `ⓘ` 悬停说明气泡
-- **推理等级词条（Effort）**：`High / Medium / Low / Auto` → `高 / 中 / 低 / 自动`（可独立开关）
-- **用量配额弹窗（Usage）**：`Gemini 模型`、`Claude 与 GPT 模型`、`每周限额`、`5 小时限额`、`6天 22小时后重置`、`95% 剩余` 等动态翻译
-- **左侧边栏右键与操作菜单**：会话与项目右键 / `...` 菜单（重命名、置顶、标记为未读、复制、分屏、停止、归档、删除等）及 `项目 / 会话` 分组标题
-- **高频弹窗与首页推荐**：左下角 `+` 附件菜单、权限预设（`Turbo` → `极速`）、`/` 斜杠命令面板、二次确认框、`This Computer` → `本机` 及新建会话页推荐项
+---
 
 ## 核心特性
 
-- **绘制前微任务直译（零闪烁）**：在 `MutationObserver` 微任务阶段同步完成翻译，赶在浏览器绘制第一帧前换好中文，消除“先英文再变中文”的跳字感；内置时间预算、重入锁与单节点熔断保护。
-- **自定义扩展原生配置中心**：直接在 Antigravity 的 **自定义扩展 → 插件 → 模型与用量汉化** 详情页即可调整配置、点击 **保存配置**、**一键重置**、**一键修复**、**抓词补译** 以及 **更新回滚**。
-- **无损随时开关**：基于 `WeakMap` 保存原始文本，关闭开关或停用插件后立刻无损还原英文，无需重启客户端。
+- **全界面高覆盖（v3.0.0）**：内置 **1,605 条** 精选中文词典与系统性动态句式引擎，覆盖 Antigravity 前端 **95.7%** 真实 UI 文案（顶栏、侧边栏、首页、设置全部 8 个区域、自定义/插件/技能/MCP、自动化、模型选择与二级/三级推理等级子菜单、用量配额弹窗、权限预设、Git 审查、终端提示与错误提示等）。
+- **低占用与内容隔离**：采用 O(1) 扁平哈希查表与节点剪枝，自动跳过聊天正文、AI 思考流、代码块、终端输出与用户输入区，保留模型名、快捷键键帽、文件路径等专有内容不被误翻。
+- **兼容其他汉化插件**：内置第三方汉化插件冲突检测与 **智能让路** 策略（支持「智能让路 / 强制全接管 / 遇冲突暂停」三档切换），与已有汉化插件和平共存不打架。
+- **原生插件配置中心**：直接在 Antigravity 的 `自定义 → 插件 → model-usage-zh` 详情页提供极简开关、冲突策略、自动抓词与自定义覆盖、健康体检、一键修复、在线词典更新与备份回滚。
+- **离线全量抽词工具**：仓库内置 `scripts/extract-ui-strings.cjs`，Antigravity 官方更新后只需运行脚本即可快速对比出新版新增英文词条。
 
-## 安装方式
+---
 
-### 环境要求
-- Google Antigravity（开启本地 DevTools 端口）
-- Node.js 18+（推荐 Node.js 20+）
+## 快速安装
 
-### Windows（PowerShell）
+### Windows (PowerShell)
 ```powershell
-git clone https://github.com/MilkorCoke/model-usage-zh.git
-cd model-usage-zh
-.\install.ps1
+irm https://raw.githubusercontent.com/MilkorCoke/model-usage-zh/main/install.ps1 | iex
 ```
 
 ### macOS / Linux
 ```bash
-git clone https://github.com/MilkorCoke/model-usage-zh.git
-cd model-usage-zh
-chmod +x install.sh && ./install.sh
+curl -fsSL https://raw.githubusercontent.com/MilkorCoke/model-usage-zh/main/install.sh | bash
 ```
 
-### 手动安装
-将本仓库整个文件夹复制到 `~/.gemini/config/plugins/model-usage-zh`，Antigravity 会自动发现并启用插件。
+### 手动安装（Release 压缩包）
+1. 前往 [Releases](https://github.com/MilkorCoke/model-usage-zh/releases) 下载最新版 `model-usage-zh-v3.0.0.zip`。
+2. 解压至全局插件目录：`~/.gemini/config/plugins/model-usage-zh`。
+3. 重启 Antigravity 即可自动生效。
 
-## 如何打开配置中心
+---
 
-1. 点击 Antigravity 左侧栏 **「自定义扩展」** → **「插件」** → 点击 **「模型与用量汉化 · Model & Usage ZH」**；
-2. 页面顶部会自动加载原生 **「插件配置中心」** 卡片：
-   - **配置开关**：总开关 + 推理等级词条开关，修改后点 **保存配置** 立即生效，或点 **一键重置** 恢复默认；
-   - **词典与抓词**：自动捕获界面中尚未翻译的新英文词条，支持一键补充译文；
-   - **体检与修复**：6 项环境与兼容性体检，支持一键清理并强制重注；
-   - **更新与回滚**：支持本地源码目录、Git Pull 或远程 HTTPS 词典 JSON 热更新，更新前自动创建快照备份，随时一键回滚。
+## 配置与维护
 
-## 卸载方式
+- 打开 Antigravity 左侧 **自定义 → 插件 → Antigravity 全界面汉化** 即可管理：
+  - **启用全界面汉化（总开关）**：开启全界面汉化；关闭后无损还原原生英文。
+  - **汉化推理等级词条**：独立控制 `High / Medium / Low / Auto` 是否译为 `高 / 中 / 低 / 自动`。
+  - **第三方汉化冲突策略**：默认「智能让路（推荐）」，也可按需切换。
+  - **词典与抓词 / 体检与修复 / 更新与回滚**：支持自定义词条覆盖、远程词典热更新与快照回滚。
 
-在 Antigravity **自定义扩展 → 插件 → 模型与用量汉化** 页面停用或卸载，或直接删除 `~/.gemini/config/plugins/model-usage-zh` 目录即可。
+### 开发者：新版差异抽词
+```bash
+node scripts/extract-ui-strings.cjs
+```
 
-## License
+---
 
-[MIT](./LICENSE)
+## 许可协议
+
+[MIT License](./LICENSE)

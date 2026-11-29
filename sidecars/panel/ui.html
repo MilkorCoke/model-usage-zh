@@ -190,6 +190,33 @@
     .switch input:checked + .slider { background: var(--accent); }
     .switch input:checked + .slider::before { transform: translateX(18px); }
 
+    .alert-box {
+      padding: 9px 12px;
+      border-radius: 10px;
+      margin-bottom: 10px;
+      font-size: 12px;
+      line-height: 1.5;
+      border: 1px solid rgba(52, 211, 153, 0.28);
+      background: var(--ok-soft);
+      color: var(--ok);
+    }
+    .alert-box.warn {
+      border-color: rgba(251, 191, 36, 0.35);
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+    .select {
+      height: 30px;
+      padding: 0 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      outline: none;
+      cursor: pointer;
+    }
     .stats-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -339,15 +366,17 @@
         </div>
       </div>
 
+      <div class="alert-box" id="conflictBanner">✓ 正在检测第三方汉化插件状态...</div>
+
       <div class="card">
         <div class="card-title">
           <span>汉化开关</span>
-          <span class="badge" id="prismCompatBadge">Prism 兼容检测中</span>
+          <span class="badge" id="prismCompatBadge">全界面零闪烁模式</span>
         </div>
         <div class="row">
           <div>
-            <div class="row-title">启用界面汉化（总开关）</div>
-            <div class="row-desc">统一汉化模型菜单、用量弹窗、侧边栏右键菜单、「+」菜单、权限预设、确认框与 ⓘ 说明气泡；关闭后立刻无损还原英文</div>
+            <div class="row-title">启用全界面汉化（总开关）</div>
+            <div class="row-desc">全程零闪烁汉化 Antigravity 顶栏、侧边栏、首页、设置、自定义页、模型/用量菜单与弹窗；关闭后立刻无损还原英文</div>
           </div>
           <label class="switch">
             <input type="checkbox" id="sw-enabled" />
@@ -360,6 +389,17 @@
             <div class="row-desc">开启时将 High / Medium / Low / Auto 显示为 高 / 中 / 低 / 自动；关闭则保留英文等级词条</div>
           </div>
           <label class="switch"><input type="checkbox" id="sw-effortLabels" /><span class="slider"></span></label>
+        </div>
+        <div class="row">
+          <div>
+            <div class="row-title">第三方汉化冲突策略</div>
+            <div class="row-desc">检测到其他汉化插件启用时自动协调，避免竞争闪烁</div>
+          </div>
+          <select class="select" id="sel-conflictPolicy">
+            <option value="smart">智能让路（推荐）</option>
+            <option value="full">强制全接管</option>
+            <option value="yieldAll">遇冲突暂停</option>
+          </select>
         </div>
       </div>
 
@@ -544,11 +584,20 @@
         document.getElementById('statUntranslated').textContent = String(data.summary.untranslatedCount || 0);
 
         const compat = document.getElementById('prismCompatBadge');
-        compat.textContent = data.summary.prismCompatible ? 'Obsidian Prism 零冲突' : '检测到 Prism 状态异常';
+        const modeMap = { full: '全界面零闪烁', scoped: '智能让路协同', yielded: '遇冲突已暂停', disabled: '已暂停' };
+        compat.textContent = modeMap[data.conflict?.effectiveMode || data.summary?.effectiveMode] || '运行中';
+
+        const banner = document.getElementById('conflictBanner');
+        if (banner && data.conflict) {
+          banner.className = data.conflict.hasConflict ? 'alert-box warn' : 'alert-box';
+          banner.textContent = (data.conflict.hasConflict ? '⚠ ' : '✓ ') + (data.conflict.summary || '');
+        }
 
         document.getElementById('sw-enabled').checked = Boolean(data.config.enabled);
         const efEl = document.getElementById('sw-effortLabels');
         if (efEl) efEl.checked = Boolean(data.config.modules.effortLabels);
+        const cpEl = document.getElementById('sel-conflictPolicy');
+        if (cpEl) cpEl.value = data.config.conflictPolicy || 'smart';
 
         const srcIn = document.getElementById('sourceDirInput');
         const urlIn = document.getElementById('remoteUrlInput');
@@ -576,7 +625,9 @@
       async function saveSwitchConfig() {
         const payload = {
           enabled: document.getElementById('sw-enabled').checked,
+          conflictPolicy: document.getElementById('sel-conflictPolicy')?.value || 'smart',
           modules: {
+            fullUi: true,
             modelPanel: true,
             usagePanel: true,
             triggerLabel: true,
@@ -595,8 +646,9 @@
         }
       }
 
-      ['sw-enabled', 'sw-effortLabels'].forEach((id) => {
-        document.getElementById(id).addEventListener('change', saveSwitchConfig);
+      ['sw-enabled', 'sw-effortLabels', 'sel-conflictPolicy'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', saveSwitchConfig);
       });
 
       document.getElementById('btnRefreshOverview').addEventListener('click', () => loadStatus().then(() => toast('已刷新状态')));
@@ -632,7 +684,7 @@
           <div class="list-item">
             <div>
               <div class="mono">${esc(item.text)}</div>
-              <div class="muted">区域: ${esc(item.scope)} · 出现 ${item.count} 次</div>
+              <div class="muted">页面: ${esc(item.route || '/')} · 控件: ${esc(item.role || 'text')} · 出现 ${item.count} 次</div>
             </div>
             <button class="btn sm primary" data-fill-key="${esc(item.text)}">去翻译</button>
           </div>
