@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-package:
+    name: Validate, Lint & Package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate JSON manifests and dictionary schema
+        run: |
+          node -e '
+            const fs = require("fs");
+            const files = [
+              "plugin.json",
+              "data/config.default.json",
+              "data/dictionary.zh-CN.json",
+              "sidecars/panel/sidecar.json"
+            ];
+            for (const f of files) {
+              JSON.parse(fs.readFileSync(f, "utf8"));
+              console.log("[ok] Valid JSON:", f);
+            }
+            const plugin = JSON.parse(fs.readFileSync("plugin.json", "utf8"));
+            if (!plugin.name || !plugin.version) {
+              throw new Error("plugin.json must define name and version");
+            }
+            const dict = JSON.parse(fs.readFileSync("data/dictionary.zh-CN.json", "utf8"));
+            if (!dict.sections || typeof dict.sections !== "object") {
+              throw new Error("dictionary.zh-CN.json must contain a sections object");
+            }
+            let total = 0;
+            for (const [sec, entries] of Object.entries(dict.sections)) {
+              if (!entries || typeof entries !== "object") {
+                throw new Error(`Invalid section: ${sec}`);
+              }
+              total += Object.keys(entries).length;
+            }
+            if (total === 0) throw new Error("Dictionary is empty");
+            console.log(`[ok] Plugin ${plugin.name}@${plugin.version}, dictionary entries: ${total}`);
+          '
+
+      - name: Syntax check JavaScript & shell scripts
+        run: |
+          bash -n install.sh
+          for f in runtime/*.js scripts/*.cjs sidecars/panel/*.cjs; do
+            node --check "$f"
+            echo "[ok] Syntax valid: $f"
+          done
+
+      - name: Package plugin archive
+        run: |
+          VERSION=$(node -p "require('./plugin.json').version")
+          mkdir -p artifacts
+          zip -r "artifacts/model-usage-zh-v${VERSION}.zip" \
+            plugin.json \
+            LICENSE \
+            README.md \
+            install.sh \
+            install.ps1 \
+            assets/ \
+            data/ \
+            runtime/ \
+            scripts/ \
+            sidecars/ \
+            skills/
+          ls -lh artifacts/
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-usage-zh-plugin
+          path: artifacts/*.zip
+          retention-days: 14

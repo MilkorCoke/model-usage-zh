@@ -1,0 +1,29 @@
+name: 问题反馈 / Bug Report
+description: 反馈汉化失效、面板异常、安装脚本问题或与其他插件冲突
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 插件版本
+      placeholder: "例如：3.0.0"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现步骤
+      description: 请描述遇到的问题、报错信息或冲突现象。
+    validations:
+      required: true

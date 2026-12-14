@@ -1,0 +1,20 @@
+name: 词条补充 / 翻译修正
+description: 反馈未汉化的界面文本或建议更准确的中文译文
+title: "[Translation]: "
+labels: ["translation"]
+body:
+  - type: textarea
+    id: original
+    attributes:
+      label: 英文原文
+      placeholder: |
+        - Model selector
+        - Usage quota
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: 建议译文（可选）
+    validations:
+      required: false
